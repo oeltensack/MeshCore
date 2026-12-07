@@ -36,6 +36,9 @@ struct ExtPrefs {
   uint8_t  echo_on;           // drop our queued flood copy once neighbours have repeated it
   float    echo_snr;          // one echo at/above this SNR is enough
   uint8_t  echo_count;        // or this many echoes at any SNR
+
+  // ---- telemetry ----
+  uint8_t  telem_ext;         // add battery %, external power and solar charging to LPP telemetry
 };
 
 enum ExtFieldType : uint8_t { EXT_BOOL, EXT_U8, EXT_U16, EXT_I8, EXT_F32, EXT_STR, EXT_ENUM };
