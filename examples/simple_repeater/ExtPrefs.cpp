@@ -14,6 +14,7 @@ static const ExtField EXT_FIELDS[] = {
   { "echo",            EXT_BOOL,  EXT_OFS(echo_on),         0,     1,    NULL,                 false },
   { "echo.snr",        EXT_F32,   EXT_OFS(echo_snr),        -20,   30,   NULL,                 false },
   { "echo.count",      EXT_U8,    EXT_OFS(echo_count),      1,     10,   NULL,                 false },
+  { "telem.ext",       EXT_BOOL,  EXT_OFS(telem_ext),       0,     1,    NULL,                 false },
 };
 
 #define NUM_EXT_FIELDS  ((int)(sizeof(EXT_FIELDS) / sizeof(EXT_FIELDS[0])))
@@ -32,6 +33,7 @@ void ExtConfig::setDefaults() {
   p.echo_on = 0;
   p.echo_snr = 3.0f;
   p.echo_count = 2;
+  p.telem_ext = 0;
 }
 
 bool ExtConfig::load(FILESYSTEM* fs) {

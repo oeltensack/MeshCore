@@ -10,13 +10,15 @@ void MyMesh::extBegin() {
 
 int MyMesh::extActiveNeighbours() const {
   int n = 0;
+  uint32_t now_s = const_cast<MyMesh*>(this)->getRTCClock()->getCurrentTime();
+  int heard = _xnbr.countActive(now_s, 30 * 60);
 #if MAX_NEIGHBOURS
   uint32_t now = const_cast<MyMesh*>(this)->getRTCClock()->getCurrentTime();
   for (int i = 0; i < MAX_NEIGHBOURS; i++) {
     if (neighbours[i].heard_timestamp && now - neighbours[i].heard_timestamp < 30 * 60) n++;
   }
 #endif
-  return n;
+  return heard > n ? heard : n;
 }
 
 // t = airtime * txdelay factor (stock window is [0, 5*t])
@@ -36,6 +38,19 @@ uint32_t MyMesh::extFloodDelay(const mesh::Packet* packet, uint32_t t) {
 // called for every parsed RX packet, before it is processed
 void MyMesh::extOnRx(mesh::Packet* pkt) {
   if (!pkt->isRouteFlood()) return;   // direct-routed packets are never suppressed
+
+  // neighbour statistics: last hop of a flood path, or sender of a zero-hop advert
+  {
+    uint32_t now_s = getRTCClock()->getCurrentTime();
+    int16_t rssi = (int16_t)_radio->getLastRSSI();
+    uint8_t n = pkt->getPathHashCount();
+    if (n > 0) {
+      uint8_t sz = pkt->getPathHashSize();
+      _xnbr.record(&pkt->path[(n - 1) * sz], sz, pkt->getSNR(), rssi, now_s);
+    } else if (pkt->getPayloadType() == PAYLOAD_TYPE_ADVERT && pkt->payload_len >= PUB_KEY_SIZE) {
+      _xnbr.record(pkt->payload, 3, pkt->getSNR(), rssi, now_s);
+    }
+  }
 
   // is the same packet waiting in our TX queue?
   uint8_t hash[MAX_HASH_SIZE];
@@ -75,9 +90,98 @@ static void fmtPct(char* dest, float v) {
   sprintf(dest, "%d.%d%%", x / 10, x % 10);
 }
 
+// rough LiPo/Li-Ion state of charge from resting voltage
+static int battPercent(uint16_t mv) {
+  static const uint16_t MV[]  = { 3270, 3610, 3690, 3710, 3730, 3750, 3770, 3790, 3800, 3820, 3840, 3850, 3870, 3910, 3950, 3980, 4020, 4080, 4110, 4150, 4200 };
+  if (mv == 0) return -1;
+  if (mv <= MV[0]) return 0;
+  for (int i = 1; i < (int)(sizeof(MV) / sizeof(MV[0])); i++) {
+    if (mv <= MV[i]) {
+      return (i - 1) * 5 + (int)((mv - MV[i - 1]) * 5 / (MV[i] - MV[i - 1]));
+    }
+  }
+  return 100;
+}
+
+void MyMesh::extAddTelemetry(CayenneLPP& lpp) {
+  if (!_ext.p.telem_ext) return;
+  int pct = battPercent(board.getBattMilliVolts());
+  if (pct >= 0) lpp.addPercentage(TELEM_CHANNEL_SELF, pct);
+  lpp.addDigitalInput(TELEM_CHANNEL_SELF, board.isExternalPowered() ? 1 : 0);
+  lpp.addDigitalOutput(TELEM_CHANNEL_SELF, board.isSolarChargerActive() ? 1 : 0);
+}
+
+static void fmtSnr4(char* dest, int v4) {   // x4 -> "-3.2"
+  int a = v4 < 0 ? -v4 : v4;
+  sprintf(dest, "%s%d.%d", v4 < 0 ? "-" : "", a / 4, (a % 4) * 25 / 10);
+}
+
+void MyMesh::extFormatTelem(char* reply) {
+  uint16_t mv = board.getBattMilliVolts();
+  int pct = battPercent(mv);
+  float t = board.getMCUTemperature();
+  uint32_t up = (uint32_t)(uptime_millis / 1000);
+  char temp[12];
+  if (isnan(t)) strcpy(temp, "n/a");
+  else sprintf(temp, "%d.%dC", (int)t, abs((int)(t * 10)) % 10);
+  char util[12];
+  fmtPct(util, _xradio.load_util);
+  sprintf(reply, "> batt=%umV %d%% ext=%s solar=%s temp=%s up=%lud%02luh nf=%d util=%s",
+          (unsigned)mv, pct, board.isExternalPowered() ? "yes" : "no",
+          board.isSolarChargerActive() ? "chg" : "no", temp,
+          (unsigned long)(up / 86400), (unsigned long)((up / 3600) % 24),
+          (int)_radio->getNoiseFloor(), util);
+}
+
+// one line per neighbour, paged (remote replies are limited to ~160 chars)
+void MyMesh::extFormatNbrStats(int start, char* reply) {
+  uint32_t now = getRTCClock()->getCurrentTime();
+  char* dp = reply;
+  int room = 150;
+  int i = start;
+  int shown = 0;
+  dp[0] = 0;
+  for (; i < EXT_NBR_STATS_MAX; i++) {
+    const ExtNbrEntry& e = _xnbr.tab[i];
+    if (e.id_len == 0) continue;
+    char id[8], mn[8], av[8], mx[8], line[80];
+    mesh::Utils::toHex(id, e.id, e.id_len);
+    fmtSnr4(mn, e.snr_min4);
+    fmtSnr4(av, (int)(e.snr_sum * 4.0f / (float)e.count));
+    fmtSnr4(mx, e.snr_max4);
+    uint32_t age = now - e.last_heard;
+    int n = snprintf(line, sizeof(line), "%s%s n%lu snr%s/%s/%s rssi%d %lum",
+                     shown ? "\n" : "", id, (unsigned long)e.count, mn, av, mx,
+                     (int)(e.rssi_sum / (int32_t)e.count), (unsigned long)(age / 60));
+    if (n >= room) break;
+    memcpy(dp, line, n + 1);
+    dp += n;
+    room -= n;
+    shown++;
+  }
+  // more entries after i?
+  int more = -1;
+  for (int k = i; k < EXT_NBR_STATS_MAX; k++) { if (_xnbr.tab[k].id_len) { more = k; break; } }
+  if (more >= 0) sprintf(dp, "\n+%d", more);
+  if (shown == 0 && more < 0) strcpy(reply, "> no neighbours heard yet");
+}
+
 bool MyMesh::extHandleCommand(uint32_t sender_timestamp, const char* command, char* reply) {
   bool changed = false;
   if (_ext.handleCommand(_fs, command, reply, changed)) {
+    return true;
+  }
+  if (strcmp(command, "telem") == 0) {
+    extFormatTelem(reply);
+    return true;
+  }
+  if (strcmp(command, "nstats reset") == 0) {
+    _xnbr.reset();
+    strcpy(reply, "OK");
+    return true;
+  }
+  if (strcmp(command, "nstats") == 0 || memcmp(command, "nstats ", 7) == 0) {
+    extFormatNbrStats(command[6] ? atoi(&command[7]) : 0, reply);
     return true;
   }
   if (strcmp(command, "radio.ext") == 0 || strcmp(command, "ext stats") == 0) {

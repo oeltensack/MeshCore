@@ -41,6 +41,7 @@
 #ifdef REPEATER_EXT
 #include "ExtPrefs.h"
 #include "ExtRadio.h"
+#include "ExtNbrStats.h"
 #endif
 
 #ifdef WITH_BRIDGE
@@ -138,6 +139,10 @@ class MyMesh : public mesh::Mesh, public CommonCLICallbacks {
 #ifdef REPEATER_EXT
   ExtConfig _ext;
   ExtRadio  _xradio;
+  ExtNbrStats _xnbr;
+  void extAddTelemetry(CayenneLPP& lpp);
+  void extFormatNbrStats(int start, char* reply);
+  void extFormatTelem(char* reply);
   void extBegin();
   void extLoop();
   void extOnRx(mesh::Packet* pkt);
