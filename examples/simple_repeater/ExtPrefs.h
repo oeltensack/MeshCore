@@ -39,6 +39,23 @@ struct ExtPrefs {
 
   // ---- telemetry ----
   uint8_t  telem_ext;         // add battery %, external power and solar charging to LPP telemetry
+
+  // ---- operation: watchdog / auto reboot ----
+  uint8_t  wdt_on;            // hardware watchdog (nRF52 WDT / ESP32 task WDT); 'off' needs a reboot
+  uint16_t wdt_secs;          // watchdog timeout
+  uint16_t reboot_hours;      // periodic reboot after N hours uptime (0 = off)
+  uint16_t rxstall_mins;      // reboot if nothing was received for N minutes (0 = off)
+
+  // ---- operation: MQTT observer (ESP32 + WiFi builds with WITH_MQTT_OBSERVER) ----
+  uint8_t  mqtt_on;
+  uint8_t  mqtt_tx;           // also publish own transmissions
+  uint16_t mqtt_port;
+  char     wifi_ssid[33];
+  char     wifi_pass[65];
+  char     mqtt_host[65];
+  char     mqtt_user[33];
+  char     mqtt_pass[65];
+  char     mqtt_iata[9];      // region code in the topic: meshcore/<IATA>/<PUBKEY>/packets
 };
 
 enum ExtFieldType : uint8_t { EXT_BOOL, EXT_U8, EXT_U16, EXT_I8, EXT_F32, EXT_STR, EXT_ENUM };

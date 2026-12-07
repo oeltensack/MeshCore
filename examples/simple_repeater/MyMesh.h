@@ -42,6 +42,7 @@
 #include "ExtPrefs.h"
 #include "ExtRadio.h"
 #include "ExtNbrStats.h"
+#include "ExtMqtt.h"
 #endif
 
 #ifdef WITH_BRIDGE
@@ -140,6 +141,16 @@ class MyMesh : public mesh::Mesh, public CommonCLICallbacks {
   ExtConfig _ext;
   ExtRadio  _xradio;
   ExtNbrStats _xnbr;
+  uint32_t _x_last_rx_ms;
+  bool _x_wdt_running;
+#if defined(ESP32) && defined(WITH_MQTT_OBSERVER)
+  ExtMqtt _xmqtt;
+#endif
+  void extWatchdogStart();
+  void extWatchdogFeed();
+  void extCheckReboot();
+  void extFormatSys(char* reply);
+  void extRunBatch(uint32_t sender_timestamp, const char* cmds, char* reply);
   void extAddTelemetry(CayenneLPP& lpp);
   void extFormatNbrStats(int start, char* reply);
   void extFormatTelem(char* reply);

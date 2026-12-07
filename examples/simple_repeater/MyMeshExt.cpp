@@ -4,8 +4,106 @@
 
 #include "MyMesh.h"
 
+#if defined(ESP32)
+  #include <esp_task_wdt.h>
+#endif
+
 void MyMesh::extBegin() {
   _ext.load(_fs);
+  _x_last_rx_ms = millis();
+  _x_wdt_running = false;
+  if (_ext.p.wdt_on) extWatchdogStart();
+#if defined(ESP32) && defined(WITH_MQTT_OBSERVER)
+  {
+    char pub[PUB_KEY_SIZE * 2 + 1];
+    mesh::Utils::toHex(pub, self_id.pub_key, PUB_KEY_SIZE);
+    char radio[40];
+    sprintf(radio, "%d.%03d,%d.%d,%d,%d", (int)_prefs.freq, ((int)(_prefs.freq * 1000)) % 1000,
+            (int)_prefs.bw, ((int)(_prefs.bw * 10)) % 10, (int)_prefs.sf, (int)_prefs.cr);
+    _xmqtt.begin(&_ext.p, pub, _prefs.node_name, FIRMWARE_VERSION, radio);
+  }
+#endif
+}
+
+// ---------------- watchdog / auto reboot ----------------
+void MyMesh::extWatchdogStart() {
+  uint32_t secs = _ext.p.wdt_secs < 10 ? 10 : _ext.p.wdt_secs;
+#if defined(NRF52_PLATFORM)
+  if ((NRF_WDT->RUNSTATUS & 1) == 0) {   // can only be configured once per reset
+    // paused while the CPU sleeps (powersaving) or is halted by a debugger
+    NRF_WDT->CONFIG = (WDT_CONFIG_HALT_Pause << WDT_CONFIG_HALT_Pos) | (WDT_CONFIG_SLEEP_Pause << WDT_CONFIG_SLEEP_Pos);
+    NRF_WDT->CRV = secs * 32768UL;
+    NRF_WDT->RREN = WDT_RREN_RR0_Msk;
+    NRF_WDT->TASKS_START = 1;
+  }
+  _x_wdt_running = true;
+#elif defined(ESP32)
+  esp_task_wdt_init(secs, true);   // panic -> reboot
+  esp_task_wdt_add(NULL);          // this (loop) task
+  _x_wdt_running = true;
+#endif
+}
+
+void MyMesh::extWatchdogFeed() {
+  if (!_x_wdt_running) return;
+#if defined(NRF52_PLATFORM)
+  NRF_WDT->RR[0] = WDT_RR_RR_Reload;
+#elif defined(ESP32)
+  esp_task_wdt_reset();
+#endif
+}
+
+void MyMesh::extCheckReboot() {
+  uint32_t now = millis();
+  bool idle = _mgr->getOutboundTotal() == 0 && !_radio->isReceiving();
+  if (_ext.p.reboot_hours && uptime_millis >= (uint64_t)_ext.p.reboot_hours * 3600000ULL && idle) {
+    MESH_DEBUG_PRINTLN("ext: scheduled reboot");
+    board.reboot();
+  }
+  if (_ext.p.rxstall_mins && (uint32_t)(now - _x_last_rx_ms) >= (uint32_t)_ext.p.rxstall_mins * 60000UL && idle) {
+    MESH_DEBUG_PRINTLN("ext: nothing received for %d min -> reboot", (int)_ext.p.rxstall_mins);
+    board.reboot();
+  }
+}
+
+void MyMesh::extFormatSys(char* reply) {
+  uint32_t ago = (millis() - _x_last_rx_ms) / 1000;
+  sprintf(reply, "> wdt=%s/%us reboot.hours=%u rxstall=%um lastrx=%lus reset=%s",
+          _x_wdt_running ? "run" : (_ext.p.wdt_on ? "on(reboot)" : "off"), (unsigned)_ext.p.wdt_secs,
+          (unsigned)_ext.p.reboot_hours, (unsigned)_ext.p.rxstall_mins, (unsigned long)ago,
+          board.getResetReasonString(board.getResetReason()));
+}
+
+// "do <cmd1>; <cmd2>; ..." – several commands in one remote round trip
+void MyMesh::extRunBatch(uint32_t sender_timestamp, const char* cmds, char* reply) {
+  char buf[160];
+  StrHelper::strncpy(buf, cmds, sizeof(buf));
+  int ok = 0, n = 0;
+  char err[100];
+  err[0] = 0;
+  char* sp = buf;
+  while (sp && *sp) {
+    char* ep = strchr(sp, ';');
+    if (ep) *ep++ = 0;
+    while (*sp == ' ') sp++;
+    char* end = sp + strlen(sp);
+    while (end > sp && end[-1] == ' ') *--end = 0;
+    if (*sp && memcmp(sp, "do ", 3) != 0) {
+      char sub[160];
+      char cmd[160];
+      StrHelper::strncpy(cmd, sp, sizeof(cmd));
+      sub[0] = 0;
+      handleCommand(sender_timestamp, cmd, sub);
+      n++;
+      if (memcmp(sub, "Err", 3) == 0 || memcmp(sub, "Error", 5) == 0) {
+        if (err[0] == 0) snprintf(err, sizeof(err), " | %.30s: %.50s", sp, sub);
+      } else {
+        ok++;
+      }
+    }
+    sp = ep;
+  }
+  snprintf(reply, 160, "> %d/%d ok%s", ok, n, err);
 }
 
 int MyMesh::extActiveNeighbours() const {
@@ -37,6 +135,7 @@ uint32_t MyMesh::extFloodDelay(const mesh::Packet* packet, uint32_t t) {
 
 // called for every parsed RX packet, before it is processed
 void MyMesh::extOnRx(mesh::Packet* pkt) {
+  _x_last_rx_ms = millis();
   if (!pkt->isRouteFlood()) return;   // direct-routed packets are never suppressed
 
   // neighbour statistics: last hop of a flood path, or sender of a zero-hop advert
@@ -83,6 +182,11 @@ uint8_t MyMesh::extEchoCount() const { return _ext.p.echo_count; }
 void MyMesh::extLoop() {
   uint32_t now = millis();
   _xradio.updateLoad(now, getTotalAirTime() + getReceiveAirTime());
+  extWatchdogFeed();
+  extCheckReboot();
+#if defined(ESP32) && defined(WITH_MQTT_OBSERVER)
+  _xmqtt.loop();
+#endif
 }
 
 static void fmtPct(char* dest, float v) {
@@ -170,8 +274,31 @@ void MyMesh::extFormatNbrStats(int start, char* reply) {
 bool MyMesh::extHandleCommand(uint32_t sender_timestamp, const char* command, char* reply) {
   bool changed = false;
   if (_ext.handleCommand(_fs, command, reply, changed)) {
+    if (changed && memcmp(command, "set wdt", 7) == 0 && _ext.p.wdt_on && !_x_wdt_running) extWatchdogStart();
+#if defined(ESP32) && defined(WITH_MQTT_OBSERVER)
+    if (changed && (memcmp(command, "set mqtt", 8) == 0 || memcmp(command, "set wifi.", 9) == 0)) _xmqtt.restart();
+#endif
     return true;
   }
+  if (memcmp(command, "do ", 3) == 0) {
+    extRunBatch(sender_timestamp, &command[3], reply);
+    return true;
+  }
+  if (strcmp(command, "sys") == 0) {
+    extFormatSys(reply);
+    return true;
+  }
+#if defined(ESP32) && defined(WITH_MQTT_OBSERVER)
+  if (strcmp(command, "mqtt") == 0) {
+    _xmqtt.formatStatus(reply);
+    return true;
+  }
+  if (strcmp(command, "mqtt restart") == 0) {
+    _xmqtt.restart();
+    strcpy(reply, "OK");
+    return true;
+  }
+#endif
   if (strcmp(command, "telem") == 0) {
     extFormatTelem(reply);
     return true;
