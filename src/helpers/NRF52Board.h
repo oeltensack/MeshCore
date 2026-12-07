@@ -62,6 +62,8 @@ public:
   void attachDynamicPrefs(KeyValueStore* prefs) { }  // no-op
 
 #ifdef NRF52_POWER_MANAGEMENT
+  // runtime low voltage: SYSTEMOFF, wakes when the supply recovers (board specific wake source)
+  void shutdownLowVoltage() { initiateShutdown(SHUTDOWN_REASON_LOW_VOLTAGE); }
   uint16_t getBootVoltage() override { return boot_voltage_mv; }
   virtual uint32_t getResetReason() const override { return reset_reason; }
   uint8_t getShutdownReason() const override { return shutdown_reason; }

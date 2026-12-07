@@ -19,6 +19,18 @@ static const ExtField EXT_FIELDS[] = {
   { "wdt.secs",        EXT_U16,   EXT_OFS(wdt_secs),        10,    600,  NULL,                 false },
   { "reboot.hours",    EXT_U16,   EXT_OFS(reboot_hours),    0,     2000, NULL,                 false },
   { "rxstall.mins",    EXT_U16,   EXT_OFS(rxstall_mins),    0,     2880, NULL,                 false },
+  { "fwd.minsnr",      EXT_F32,   EXT_OFS(fwd_minsnr),      -99,   30,   NULL,                 false },
+  { "rate.limit",      EXT_U8,    EXT_OFS(rate_limit),      0,     120,  NULL,                 false },
+  { "advert.throttle", EXT_U16,   EXT_OFS(advert_throttle), 0,     1440, NULL,                 false },
+  { "seen.scoped",     EXT_BOOL,  EXT_OFS(seen_scoped),     0,     1,    NULL,                 false },
+  { "hf.mode",         EXT_ENUM,  EXT_OFS(hf_mode),         0,     2,    "off|block|allow",    false },
+  { "hf.match",        EXT_ENUM,  EXT_OFS(hf_match),        0,     2,    "last|first|any",     false },
+  { "sb.maxhops",      EXT_U8,    EXT_OFS(sb_maxhops),      0,     63,   NULL,                 false },
+  { "solar",           EXT_BOOL,  EXT_OFS(solar_on),        0,     1,    NULL,                 false },
+  { "solar.save",      EXT_U16,   EXT_OFS(solar_save_mv),   2800,  4200, NULL,                 false },
+  { "solar.crit",      EXT_U16,   EXT_OFS(solar_crit_mv),   2800,  4200, NULL,                 false },
+  { "solar.txmax",     EXT_I8,    EXT_OFS(solar_txmax),     -9,    30,   NULL,                 false },
+  { "solar.sleep",     EXT_BOOL,  EXT_OFS(solar_sleep),     0,     1,    NULL,                 false },
 #ifdef WITH_MQTT_OBSERVER
   { "mqtt",            EXT_BOOL,  EXT_OFS(mqtt_on),         0,     1,    NULL,                 false },
   { "mqtt.tx",         EXT_BOOL,  EXT_OFS(mqtt_tx),         0,     1,    NULL,                 false },
@@ -57,6 +69,18 @@ void ExtConfig::setDefaults() {
   p.mqtt_tx = 0;
   p.mqtt_port = 1883;
   strcpy(p.mqtt_iata, "XXX");
+  p.fwd_minsnr = -99.0f;
+  p.rate_limit = 0;
+  p.advert_throttle = 0;
+  p.seen_scoped = 0;
+  p.hf_mode = HF_MODE_OFF;
+  p.hf_match = HF_MATCH_LAST;
+  p.sb_maxhops = 8;
+  p.solar_on = 0;
+  p.solar_save_mv = 3500;
+  p.solar_crit_mv = 3300;
+  p.solar_txmax = 14;
+  p.solar_sleep = 0;
 }
 
 bool ExtConfig::load(FILESYSTEM* fs) {
