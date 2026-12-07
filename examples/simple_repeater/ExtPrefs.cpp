@@ -15,6 +15,21 @@ static const ExtField EXT_FIELDS[] = {
   { "echo.snr",        EXT_F32,   EXT_OFS(echo_snr),        -20,   30,   NULL,                 false },
   { "echo.count",      EXT_U8,    EXT_OFS(echo_count),      1,     10,   NULL,                 false },
   { "telem.ext",       EXT_BOOL,  EXT_OFS(telem_ext),       0,     1,    NULL,                 false },
+  { "wdt",             EXT_BOOL,  EXT_OFS(wdt_on),          0,     1,    NULL,                 false },
+  { "wdt.secs",        EXT_U16,   EXT_OFS(wdt_secs),        10,    600,  NULL,                 false },
+  { "reboot.hours",    EXT_U16,   EXT_OFS(reboot_hours),    0,     2000, NULL,                 false },
+  { "rxstall.mins",    EXT_U16,   EXT_OFS(rxstall_mins),    0,     2880, NULL,                 false },
+#ifdef WITH_MQTT_OBSERVER
+  { "mqtt",            EXT_BOOL,  EXT_OFS(mqtt_on),         0,     1,    NULL,                 false },
+  { "mqtt.tx",         EXT_BOOL,  EXT_OFS(mqtt_tx),         0,     1,    NULL,                 false },
+  { "mqtt.host",       EXT_STR,   EXT_OFS(mqtt_host),       0,     65,   NULL,                 false },
+  { "mqtt.port",       EXT_U16,   EXT_OFS(mqtt_port),       1,     65535,NULL,                 false },
+  { "mqtt.user",       EXT_STR,   EXT_OFS(mqtt_user),       0,     33,   NULL,                 false },
+  { "mqtt.pass",       EXT_STR,   EXT_OFS(mqtt_pass),       0,     65,   NULL,                 true  },
+  { "mqtt.iata",       EXT_STR,   EXT_OFS(mqtt_iata),       0,     9,    NULL,                 false },
+  { "wifi.ssid",       EXT_STR,   EXT_OFS(wifi_ssid),       0,     33,   NULL,                 false },
+  { "wifi.pass",       EXT_STR,   EXT_OFS(wifi_pass),       0,     65,   NULL,                 true  },
+#endif
 };
 
 #define NUM_EXT_FIELDS  ((int)(sizeof(EXT_FIELDS) / sizeof(EXT_FIELDS[0])))
@@ -34,6 +49,14 @@ void ExtConfig::setDefaults() {
   p.echo_snr = 3.0f;
   p.echo_count = 2;
   p.telem_ext = 0;
+  p.wdt_on = 0;
+  p.wdt_secs = 60;
+  p.reboot_hours = 0;
+  p.rxstall_mins = 0;
+  p.mqtt_on = 0;
+  p.mqtt_tx = 0;
+  p.mqtt_port = 1883;
+  strcpy(p.mqtt_iata, "XXX");
 }
 
 bool ExtConfig::load(FILESYSTEM* fs) {

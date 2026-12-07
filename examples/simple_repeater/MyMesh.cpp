@@ -599,6 +599,9 @@ const char *MyMesh::getLogDateTime() {
 }
 
 void MyMesh::logRxRaw(float snr, float rssi, const uint8_t raw[], int len) {
+#if defined(REPEATER_EXT) && defined(ESP32) && defined(WITH_MQTT_OBSERVER)
+  _xmqtt.onRxRaw(raw, len, snr, rssi);
+#endif
 #if MESH_PACKET_LOGGING
   Serial.print(getLogDateTime());
   Serial.print(" RAW: ");
@@ -610,6 +613,9 @@ void MyMesh::logRxRaw(float snr, float rssi, const uint8_t raw[], int len) {
 void MyMesh::logRx(mesh::Packet *pkt, int len, float score) {
 #ifdef REPEATER_EXT
   extOnRx(pkt);
+  #if defined(ESP32) && defined(WITH_MQTT_OBSERVER)
+  _xmqtt.onRx(pkt, score, getRTCClock()->getCurrentTime());
+  #endif
 #endif
 #ifdef WITH_BRIDGE
   if (_prefs.bridge_pkt_src == 1) {
@@ -637,6 +643,9 @@ void MyMesh::logRx(mesh::Packet *pkt, int len, float score) {
 }
 
 void MyMesh::logTx(mesh::Packet *pkt, int len) {
+#if defined(REPEATER_EXT) && defined(ESP32) && defined(WITH_MQTT_OBSERVER)
+  _xmqtt.onTx(pkt, getRTCClock()->getCurrentTime());
+#endif
 #ifdef WITH_BRIDGE
   if (_prefs.bridge_pkt_src == 0) {
     bridge.sendPacket(pkt);
@@ -1535,6 +1544,9 @@ void MyMesh::loop() {
 
 // To check if there is pending work
 bool MyMesh::hasPendingWork() const {
+#if defined(REPEATER_EXT) && defined(ESP32) && defined(WITH_MQTT_OBSERVER)
+  if (_xmqtt.isActive()) return true;   // WiFi must stay up, no light sleep
+#endif
 #if defined(WITH_BRIDGE)
   if (bridge.isRunning()) return true;  // bridge needs WiFi radio, can't sleep
 #endif

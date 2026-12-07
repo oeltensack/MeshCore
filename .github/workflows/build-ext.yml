@@ -15,6 +15,7 @@ jobs:
           - RAK_4631_repeater_ext
           - SenseCap_Solar_repeater_ext
           - Heltec_v3_repeater_ext
+          - Heltec_v3_repeater_mqtt
           - Heltec_v3_companion_radio_ble_ext
           - Xiao_nrf52_companion_radio_ble_ext
     steps:
