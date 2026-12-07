@@ -14,6 +14,7 @@
 #include <Arduino.h>
 #include <stdint.h>
 #include <stddef.h>
+#include <helpers/IdentityStore.h>   // FILESYSTEM
 
 #define EXT_PREFS_FILE    "/ext_prefs"
 #define EXT_PREFS_MAGIC   0xE7C1
