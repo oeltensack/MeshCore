@@ -255,8 +255,7 @@ void MyMesh::extFormatNbrStats(int start, char* reply) {
     fmtSnr4(mx, e.snr_max4);
     uint32_t age = now - e.last_heard;
     int n = snprintf(line, sizeof(line), "%s%s n%lu snr%s/%s/%s rssi%d %lum",
-                     shown ? "
-" : "", id, (unsigned long)e.count, mn, av, mx,
+                     shown ? "\n" : "", id, (unsigned long)e.count, mn, av, mx,
                      (int)(e.rssi_sum / (int32_t)e.count), (unsigned long)(age / 60));
     if (n >= room) break;
     memcpy(dp, line, n + 1);
