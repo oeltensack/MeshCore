@@ -569,6 +569,9 @@ bool MyMesh::allowPacketForward(const mesh::Packet *packet) {
     return false;
   }
   if (packet->isRouteFlood() && recv_pkt_region == NULL) {
+#ifdef REPEATER_EXT
+    extOnScopeDenied(packet);
+#endif
     MESH_DEBUG_PRINTLN("allowPacketForward: unknown transport code, or wildcard not allowed for FLOOD packet");
     return false;
   }
@@ -586,6 +589,9 @@ bool MyMesh::allowPacketForward(const mesh::Packet *packet) {
       return false;
     }
   }
+#ifdef REPEATER_EXT
+  if (!extAllowForward(packet)) return false;
+#endif
   return true;
 }
 
@@ -711,7 +717,11 @@ mesh::DispatcherAction MyMesh::onRecvPacket(mesh::Packet* pkt) {
   } else {
     recv_pkt_region = NULL;
   }
+#ifdef REPEATER_EXT
+  return extAfterRecv(pkt, Mesh::onRecvPacket(pkt));
+#else
   return Mesh::onRecvPacket(pkt);
+#endif
 }
 
 void MyMesh::onAnonDataRecv(mesh::Packet *packet, const uint8_t *secret, const mesh::Identity &sender,
@@ -1455,14 +1465,22 @@ void MyMesh::loop() {
   mesh::Mesh::loop();
 
   if (next_flood_advert && millisHasNowPassed(next_flood_advert)) {
-    mesh::Packet *pkt = createSelfAdvert();
+    mesh::Packet *pkt = NULL;
+#ifdef REPEATER_EXT
+    if (!extSuppressOwnAdvert())   // battery low: skip own adverts
+#endif
+    pkt = createSelfAdvert();
     uint32_t delay_millis = 0;
     if (pkt) sendFloodScoped(default_scope, pkt, delay_millis, _prefs.path_hash_mode + 1);
 
     updateFloodAdvertTimer(); // schedule next flood advert
     updateAdvertTimer();      // also schedule local advert (so they don't overlap)
   } else if (next_local_advert && millisHasNowPassed(next_local_advert)) {
-    mesh::Packet *pkt = createSelfAdvert();
+    mesh::Packet *pkt = NULL;
+#ifdef REPEATER_EXT
+    if (!extSuppressOwnAdvert())
+#endif
+    pkt = createSelfAdvert();
     if (pkt) sendZeroHop(pkt);
 
     updateAdvertTimer(); // schedule next local advert

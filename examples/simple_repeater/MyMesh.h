@@ -43,6 +43,7 @@
 #include "ExtRadio.h"
 #include "ExtNbrStats.h"
 #include "ExtMqtt.h"
+#include "ExtFilters.h"
 #endif
 
 #ifdef WITH_BRIDGE
@@ -151,6 +152,21 @@ class MyMesh : public mesh::Mesh, public CommonCLICallbacks {
   void extCheckReboot();
   void extFormatSys(char* reply);
   void extRunBatch(uint32_t sender_timestamp, const char* cmds, char* reply);
+  // repeater filters / scope bridge / solar
+  ExtRateTable _xrate;
+  ExtAdvertThrottle _xadvthr;
+  ExtFilterStats _xfs;
+  uint8_t _x_batt;          // 0 ok, 1 save, 2 critical
+  uint8_t _x_crit_count;
+  uint32_t _x_next_batt;
+  bool extAllowForward(const mesh::Packet* packet);
+  void extOnScopeDenied(const mesh::Packet* packet);
+  mesh::DispatcherAction extAfterRecv(mesh::Packet* pkt, mesh::DispatcherAction action);
+  bool extHashFilterPass(const mesh::Packet* packet) const;
+  bool extSuppressOwnAdvert() const { return _ext.p.solar_on && _x_batt != 0; }
+  void extSolarCheck();
+  bool extListCommand(const char* command, char* reply);
+  bool extApplyProfile(const char* name, char* reply);
   void extAddTelemetry(CayenneLPP& lpp);
   void extFormatNbrStats(int start, char* reply);
   void extFormatTelem(char* reply);

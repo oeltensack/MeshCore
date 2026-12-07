@@ -22,7 +22,19 @@
 // tx delay modes
 #define TXD_MODE_STOCK      0   // upstream behaviour: uniform random in [0, 5*t]
 #define TXD_MODE_SNR        1   // weak RX -> send first, strong RX -> wait (spreads neighbours apart)
-#define TXD_MODE_ADAPTIVE   2   // SNR mode + window widened by measured channel load / neighbour count
+#define TXD_MODE_ADAPTIVE   2
+
+#define EXT_HF_MAX        16
+#define EXT_RHOPS_MAX     6
+#define EXT_SBRIDGE_MAX   4
+
+#define HF_MODE_OFF       0
+#define HF_MODE_BLOCK     1   // don't forward when a listed hash matches
+#define HF_MODE_ALLOW     2   // forward only when a listed hash matches (zero-hop packets always pass)
+
+#define HF_MATCH_LAST     0   // previous hop (the repeater we heard)
+#define HF_MATCH_FIRST    1   // first repeater of the path
+#define HF_MATCH_ANY      2   // anywhere in the path   // SNR mode + window widened by measured channel load / neighbour count
 
 struct ExtPrefs {
   uint16_t magic;
@@ -57,6 +69,32 @@ struct ExtPrefs {
   char     mqtt_user[33];
   char     mqtt_pass[65];
   char     mqtt_iata[9];      // region code in the topic: meshcore/<IATA>/<PUBKEY>/packets
+
+  // ---- repeater filters ----
+  float    fwd_minsnr;        // don't forward floods received below this SNR (-99 = off)
+  uint8_t  rate_limit;        // max forwarded floods per source per minute (0 = off)
+  uint16_t advert_throttle;   // forward flood adverts of one node at most every N minutes (0 = off)
+  uint8_t  seen_scoped;       // forget packets dropped for an unknown scope, so a copy in an allowed scope still passes
+
+  // 1-byte path hash filter
+  uint8_t  hf_mode;           // HF_MODE_*
+  uint8_t  hf_match;          // HF_MATCH_*
+  uint8_t  hf_count;
+  uint8_t  hf_list[EXT_HF_MAX];
+
+  // hop limit per region
+  struct { char name[31]; uint8_t max_hops; } rhops[EXT_RHOPS_MAX];
+
+  // scope bridge: floods in scope a are also sent in scope b, and vice versa
+  struct { char a[31]; char b[31]; } sbridge[EXT_SBRIDGE_MAX];
+  uint8_t  sb_maxhops;
+
+  // solar / battery mode
+  uint8_t  solar_on;
+  uint16_t solar_save_mv;     // below: TX power capped, no own adverts, no advert forwarding, stronger echo suppression
+  uint16_t solar_crit_mv;     // below: flood forwarding off (direct only)
+  int8_t   solar_txmax;       // TX power cap (dBm) in save mode
+  uint8_t  solar_sleep;       // nRF52: deep sleep at critical voltage, wakes when the panel recharged
 };
 
 enum ExtFieldType : uint8_t { EXT_BOOL, EXT_U8, EXT_U16, EXT_I8, EXT_F32, EXT_STR, EXT_ENUM };

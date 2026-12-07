@@ -14,6 +14,7 @@ jobs:
         environment:
           - RAK_4631_repeater_ext
           - SenseCap_Solar_repeater_ext
+          - SenseCap_Solar_repeater_ext_nvmc
           - Heltec_v3_repeater_ext
           - Heltec_v3_repeater_mqtt
           - Heltec_v3_companion_radio_ble_ext
