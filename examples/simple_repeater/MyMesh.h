@@ -38,6 +38,11 @@
 #include <helpers/RoutingPolicy.h>
 #include "RateLimiter.h"
 
+#ifdef REPEATER_EXT
+#include "ExtPrefs.h"
+#include "ExtRadio.h"
+#endif
+
 #ifdef WITH_BRIDGE
 extern AbstractBridge* bridge;
 #endif
@@ -129,6 +134,19 @@ class MyMesh : public mesh::Mesh, public CommonCLICallbacks {
   File openAppend(const char* fname);
   bool isLooped(const mesh::Packet* packet, const uint8_t max_counters[]);
   bool telemHasChanged(ClientInfo* c);
+
+#ifdef REPEATER_EXT
+  ExtConfig _ext;
+  ExtRadio  _xradio;
+  void extBegin();
+  void extLoop();
+  void extOnRx(mesh::Packet* pkt);
+  bool extHandleCommand(uint32_t sender_timestamp, const char* command, char* reply);
+  uint32_t extFloodDelay(const mesh::Packet* packet, uint32_t t);
+  int extActiveNeighbours() const;
+  float extEchoSnr() const;
+  uint8_t extEchoCount() const;
+#endif
 
 protected:
   float getAirtimeBudgetFactor() const override {

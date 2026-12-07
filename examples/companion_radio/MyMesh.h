@@ -239,6 +239,15 @@ private:
   unsigned long dirty_contacts_expiry;
 
   TransportKey send_scope;
+#ifdef EXTRA_FLOOD_SCOPES
+  // multi-scope send: channel/DM floods are repeated once per extra scope (see MyMesh.cpp)
+  #define MAX_EXTRA_SCOPES  3
+  TransportKey extra_scopes[MAX_EXTRA_SCOPES];
+  int num_extra_scopes;
+  void initExtraScopes();
+  void sendExtraScopeCopies(bool is_channel, ContactInfo* recipient, const mesh::GroupChannel* channel,
+                            uint32_t timestamp, uint8_t attempt, const char* text, int text_len);
+#endif
 
   uint8_t cmd_frame[MAX_FRAME_SIZE + 1];
   uint8_t out_frame[MAX_FRAME_SIZE + 1];
