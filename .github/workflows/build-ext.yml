@@ -1,0 +1,39 @@
+name: Build EXT firmware
+
+on:
+  push:
+    branches: ['ext/**']
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        environment:
+          - RAK_4631_repeater_ext
+          - SenseCap_Solar_repeater_ext
+          - Heltec_v3_repeater_ext
+          - Heltec_v3_companion_radio_ble_ext
+          - Xiao_nrf52_companion_radio_ble_ext
+    steps:
+      - name: Clone Repo
+        uses: actions/checkout@v6
+
+      - name: Setup Build Environment
+        uses: ./.github/actions/setup-build-environment
+
+      - name: Build ${{ matrix.environment }}
+        env:
+          FIRMWARE_VERSION: v1.19.0-ext
+        run: |
+          ./build.sh build-firmware ${{ matrix.environment }}
+          ls -la out
+          test -n "$(ls -A out)"
+
+      - name: Upload ${{ matrix.environment }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.environment }}
+          path: out/*

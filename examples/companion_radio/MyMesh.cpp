@@ -931,6 +931,9 @@ MyMesh::MyMesh(mesh::Radio &radio, mesh::RNG &rng, mesh::RTCClock &rtc, SimpleMe
 
 void MyMesh::begin() {
   BaseChatMesh::begin();
+#ifdef EXTRA_FLOOD_SCOPES
+  initExtraScopes();
+#endif
 
   if (!_store->loadMainIdentity(self_id)) {
     self_id = radio_new_identity(); // create new random identity
@@ -1141,6 +1144,11 @@ void MyMesh::handleCmdFrame(size_t len) {
         expected_ack = 0; // no Ack expected
       } else {
         result = sendMessage(*recipient, msg_timestamp, attempt, text, expected_ack, est_timeout);
+#ifdef EXTRA_FLOOD_SCOPES
+        if (result == MSG_SEND_SENT_FLOOD) {
+          sendExtraScopeCopies(false, recipient, NULL, msg_timestamp, attempt, text, tlen);
+        }
+#endif
       }
       // TODO: add expected ACK to table
       if (result == MSG_SEND_FAILED) {
@@ -1181,6 +1189,9 @@ void MyMesh::handleCmdFrame(size_t len) {
       ChannelDetails channel;
       bool success = getChannel(channel_idx, channel);
       if (success && sendGroupMessage(msg_timestamp, channel.channel, _prefs.node_name, text, len - i)) {
+#ifdef EXTRA_FLOOD_SCOPES
+        sendExtraScopeCopies(true, NULL, &channel.channel, msg_timestamp, 0, text, len - i);
+#endif
         writeOKFrame();
       } else {
         writeErrFrame(ERR_CODE_NOT_FOUND); // bad channel_idx
@@ -2616,3 +2627,55 @@ void MyMesh::loop() {
 bool MyMesh::hasPendingWork() const {
   return _mgr->getOutboundTotal() > 0 || dirty_contacts_expiry != 0;
 }
+
+#ifdef EXTRA_FLOOD_SCOPES
+/*
+ * Multi-scope send (build flag EXTRA_FLOOD_SCOPES="rhein-main,frankfurt").
+ *
+ * The packet hash used for duplicate detection does not include the transport code, so a
+ * second copy with an identical payload would be dropped by every repeater that already
+ * heard the first one (repeaters mark a packet as seen before they check its scope).
+ * Each extra copy therefore gets a slightly different payload:
+ *   - channel messages: timestamp + n  (a receiver that gets both copies shows it twice)
+ *   - direct messages:  a different 'attempt' value (looks like a normal retry to the receiver)
+ * Only flood sends are copied; acks, paths and adverts are not.
+ */
+void MyMesh::initExtraScopes() {
+  num_extra_scopes = 0;
+  char list[96];
+  StrHelper::strncpy(list, EXTRA_FLOOD_SCOPES, sizeof(list));
+  char* sp = list;
+  while (sp && *sp && num_extra_scopes < MAX_EXTRA_SCOPES) {
+    char* ep = strchr(sp, ',');
+    if (ep) *ep++ = 0;
+    while (*sp == ' ' || *sp == '#') sp++;
+    if (*sp) {
+      char name[34];
+      snprintf(name, sizeof(name), "#%s", sp);
+      TransportKeyStore temp;
+      temp.getAutoKeyFor(0, name, extra_scopes[num_extra_scopes]);
+      num_extra_scopes++;
+    }
+    sp = ep;
+  }
+}
+
+void MyMesh::sendExtraScopeCopies(bool is_channel, ContactInfo* recipient, const mesh::GroupChannel* channel,
+                                  uint32_t timestamp, uint8_t attempt, const char* text, int text_len) {
+  if (send_unscoped || num_extra_scopes == 0) return;
+  TransportKey saved = send_scope;
+  for (int k = 0; k < num_extra_scopes; k++) {
+    if (memcmp(extra_scopes[k].key, _prefs.default_scope_key, sizeof(extra_scopes[k].key)) == 0) continue;  // same as primary
+    if (memcmp(extra_scopes[k].key, saved.key, sizeof(saved.key)) == 0) continue;
+    send_scope = extra_scopes[k];
+    if (is_channel) {
+      mesh::GroupChannel ch = *channel;
+      sendGroupMessage(timestamp + 1 + k, ch, _prefs.node_name, text, text_len);
+    } else if (recipient) {
+      uint32_t ack, timeout;
+      sendMessage(*recipient, timestamp, (attempt + 2 + k) & 3, text, ack, timeout);
+    }
+  }
+  send_scope = saved;
+}
+#endif
